@@ -2,3 +2,6 @@
   ros__parameters:
     symmetry_axes: ["z_full"]
     tf_frame_name: "fp_owala"
+/**/tracking_node:
+  ros__parameters:
+    tf_frame_name: "fp_owala"

@@ -35,6 +35,10 @@ def generate_launch_description():
     yolo_model_path = LaunchConfiguration("yolo_model_path")
     yolo_gated = LaunchConfiguration("yolo_gated")
 
+    estimate_timeout_ms = LaunchConfiguration("estimate_timeout_ms")
+    tracking_timeout_ms = LaunchConfiguration("tracking_timeout_ms")
+    reset_period_ms = LaunchConfiguration("reset_period_ms")
+
     image_width = LaunchConfiguration("image_width")
     image_height = LaunchConfiguration("image_height")
     zed_qos = LaunchConfiguration("zed_qos")
@@ -111,6 +115,24 @@ def generate_launch_description():
             description="Raw image yolo_2d subscribes to when input_type:=raw. "
             "Defaults to the ZED's rectified RGB; on the VM set it to /image_raw",
         ),
+        # --- tracking ---
+        DeclareLaunchArgument(
+            "estimate_timeout_ms",
+            default_value="6000",
+            description="Selector: ms to wait for an estimator pose before sending "
+            "estimate_now again. Must stay above the estimator's 5000 ms block",
+        ),
+        DeclareLaunchArgument(
+            "tracking_timeout_ms",
+            default_value="1000",
+            description="Selector: ms a frame may wait for a tracker pose before "
+            "tracking counts as lost and a new estimate starts",
+        ),
+        DeclareLaunchArgument(
+            "reset_period_ms",
+            default_value="0",
+            description="Selector: ms of tracking between forced re-estimations. 0 = off",
+        ),
         # --- yolo_2d ---
         DeclareLaunchArgument(
             "target_class",
@@ -178,6 +200,24 @@ def generate_launch_description():
         ),
     ]
 
+    selector_node = ComposableNode(
+        name="selector",
+        package="foundationpose_selector",
+        plugin="riptide::foundationpose::Selector",
+        parameters=[
+            {
+                "estimate_timeout_ms": estimate_timeout_ms,
+                "tracking_timeout_ms": tracking_timeout_ms,
+                "reset_period_ms": reset_period_ms,
+            }
+        ],
+        remappings=[
+            ("depth_image", depth_topic),
+            ("image", "foundationpose/rgb8"),
+            ("camera_info", camera_info_topic),
+        ],
+    )
+
     foundationpose_node = ComposableNode(
         name="foundationpose",
         package="isaac_ros_foundationpose",
@@ -206,11 +246,32 @@ def generate_launch_description():
             },
         ],
         remappings=[
-            ("pose_estimation/depth_image", depth_topic),
-            ("pose_estimation/image", "foundationpose/rgb8"),
-            ("pose_estimation/camera_info", camera_info_topic),
-            ("pose_estimation/segmentation", "foundationpose/segmentation"),
             ("pose_estimation/output", "foundationpose/output"),
+            # yolo_2d's mask goes straight to the estimator; the selector never sees it.
+            ("pose_estimation/segmentation", "foundationpose/segmentation"),
+        ],
+    )
+
+    tracking_node = ComposableNode(
+        name="tracking_node",
+        package="isaac_ros_foundationpose",
+        plugin="nvidia::isaac_ros::foundationpose::FoundationPoseTrackingNode",
+        parameters=[
+            object_config_path,
+            {
+                "mesh_file_path": mesh_file_path,
+                "refine_model_file_path": refine_model_file_path,
+                "refine_engine_file_path": refine_engine_file_path,
+                "refine_input_tensor_names": ["input_tensor1", "input_tensor2"],
+                "refine_input_binding_names": ["input1", "input2"],
+                "refine_output_tensor_names": ["output_tensor1", "output_tensor2"],
+                "refine_output_binding_names": ["output1", "output2"],
+                "max_depth": 4.0,
+                "min_depth": 0.1,
+            },
+        ],
+        remappings=[
+            ("tracking/output", "foundationpose/tracking/output"),
         ],
     )
 
@@ -235,7 +296,12 @@ def generate_launch_description():
         package="rclcpp_components",
         executable="component_container_mt",
         condition=isaac_enabled,
-        composable_node_descriptions=[foundationpose_node, format_converter_node],
+        composable_node_descriptions=[
+            selector_node,
+            foundationpose_node,
+            tracking_node,
+            format_converter_node,
+        ],
         output="screen",
     )
 

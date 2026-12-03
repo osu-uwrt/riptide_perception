@@ -1,0 +1,92 @@
+#include "foundationpose_selector/selector_core.hpp"
+
+namespace riptide::foundationpose
+{
+SelectorCore::SelectorCore(
+  std::int64_t estimate_timeout_ms, std::int64_t tracking_timeout_ms, std::int64_t reset_period_ms)
+: estimate_timeout_ns_(estimate_timeout_ms * 1'000'000),
+  tracking_timeout_ns_(tracking_timeout_ms * 1'000'000),
+  reset_period_ns_(reset_period_ms * 1'000'000)
+{
+}
+
+State SelectorCore::state() const
+{
+  return state_;
+}
+
+Action SelectorCore::ProcessFrame(std::int64_t stamp, std::int64_t now)
+{
+  switch (state_) {
+    case State::kEstimating:
+      return Action::kSendToEstimator;
+    case State::kTracking:
+      if (in_flight_) {
+        return Action::kDoNothing;
+      }
+      in_flight_ = stamp;
+      in_flight_sent_at_ = now;
+      return Action::kSendToTracker;
+  }
+  return Action::kDoNothing;
+}
+
+Action SelectorCore::ProcessEstimatorPose(std::int64_t now)
+{
+  if (state_ == State::kEstimating) {
+    state_ = State::kTracking;
+    tracking_started_at_ = now;
+    return Action::kStorePose;
+  }
+  return Action::kDoNothing;
+}
+
+Action SelectorCore::ProcessTrackerPose(std::int64_t stamp)
+{
+  if (in_flight_ == stamp) {
+    in_flight_.reset();
+    return Action::kStorePose;
+  }
+  return Action::kDoNothing;
+}
+
+Action SelectorCore::ProcessTimer(std::int64_t now)
+{
+  switch (state_) {
+    case State::kEstimating:
+      if (!trigger_sent_at_ || now - *trigger_sent_at_ >= estimate_timeout_ns_) {
+        trigger_sent_at_ = now;
+        return Action::kTriggerEstimate;
+      }
+      return Action::kDoNothing;
+    case State::kTracking:
+      if (in_flight_ && now - in_flight_sent_at_ >= tracking_timeout_ns_) {
+        return EnterEstimating(now);
+      }
+      if (reset_period_ns_ > 0 && now - tracking_started_at_ >= reset_period_ns_) {
+        return EnterEstimating(now);
+      }
+      return Action::kDoNothing;
+  }
+  return Action::kDoNothing;
+}
+
+Action SelectorCore::ProcessReset(std::int64_t now)
+{
+  switch (state_) {
+    case State::kEstimating:
+      return Action::kDoNothing;
+    case State::kTracking:
+      return EnterEstimating(now);
+  }
+  return Action::kDoNothing;
+}
+
+Action SelectorCore::EnterEstimating(std::int64_t now)
+{
+  state_ = State::kEstimating;
+  in_flight_.reset();
+  trigger_sent_at_ = now;
+  return Action::kTriggerEstimate;
+}
+}  // namespace riptide::foundationpose
