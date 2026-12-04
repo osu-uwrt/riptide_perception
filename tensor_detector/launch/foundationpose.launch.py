@@ -1,10 +1,11 @@
 import launch
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, LogInfo
 from launch.conditions import IfCondition
 from launch.substitutions import (
     EnvironmentVariable,
     LaunchConfiguration,
     PathJoinSubstitution,
+    PythonExpression,
 )
 from launch_ros.actions import ComposableNodeContainer, Node
 from launch_ros.descriptions import ComposableNode
@@ -22,6 +23,21 @@ def generate_launch_description():
     launch_foundationpose = LaunchConfiguration("launch_foundationpose")
     isaac_enabled = IfCondition(launch_foundationpose)
 
+    # custom: our selector (foundationpose_selector). stock: NVIDIA's release-3.2
+    # Selector, kept so tracking can be benchmarked while ours is debugged.
+    selector = LaunchConfiguration("selector")
+    use_stock = PythonExpression(["'", selector, "' == 'stock'"])
+    isaac_custom = IfCondition(
+        PythonExpression(
+            ["'", launch_foundationpose, "'.lower() in ('true', '1') and not ", use_stock]
+        )
+    )
+    isaac_stock = IfCondition(
+        PythonExpression(
+            ["'", launch_foundationpose, "'.lower() in ('true', '1') and ", use_stock]
+        )
+    )
+
     robot = LaunchConfiguration("robot")
     camera = LaunchConfiguration("camera")
     zed_rgb_topic = LaunchConfiguration("zed_rgb_topic")
@@ -38,6 +54,7 @@ def generate_launch_description():
     estimate_timeout_ms = LaunchConfiguration("estimate_timeout_ms")
     tracking_timeout_ms = LaunchConfiguration("tracking_timeout_ms")
     reset_period_ms = LaunchConfiguration("reset_period_ms")
+    stock_reset_period_ms = LaunchConfiguration("stock_reset_period_ms")
 
     image_width = LaunchConfiguration("image_width")
     image_height = LaunchConfiguration("image_height")
@@ -117,6 +134,14 @@ def generate_launch_description():
         ),
         # --- tracking ---
         DeclareLaunchArgument(
+            "selector",
+            default_value="custom",
+            choices=["custom", "stock"],
+            description="custom: foundationpose_selector (estimate_now, lock-step). "
+            "stock: NVIDIA's Selector; needs a mask on every frame, so yolo_2d "
+            "runs ungated and the *_timeout_ms / reset_period_ms args are unused",
+        ),
+        DeclareLaunchArgument(
             "estimate_timeout_ms",
             default_value="6000",
             description="Selector: ms to wait for an estimator pose before sending "
@@ -132,6 +157,12 @@ def generate_launch_description():
             "reset_period_ms",
             default_value="0",
             description="Selector: ms of tracking between forced re-estimations. 0 = off",
+        ),
+        DeclareLaunchArgument(
+            "stock_reset_period_ms",
+            default_value="20000",
+            description="selector:=stock only: the stock Selector's reset_period (ms "
+            "between forced re-estimations; must be > 0). 20000 is NVIDIA's default",
         ),
         # --- yolo_2d ---
         DeclareLaunchArgument(
@@ -218,38 +249,65 @@ def generate_launch_description():
         ],
     )
 
+    foundationpose_parameters = [
+        object_config_path,
+        {
+            "debug": debug,
+            "mesh_file_path": mesh_file_path,
+            "refine_model_file_path": refine_model_file_path,
+            "refine_engine_file_path": refine_engine_file_path,
+            "refine_input_tensor_names": ["input_tensor1", "input_tensor2"],
+            "refine_input_binding_names": ["input1", "input2"],
+            "refine_output_tensor_names": ["output_tensor1", "output_tensor2"],
+            "refine_output_binding_names": ["output1", "output2"],
+            "score_model_file_path": score_model_file_path,
+            "score_engine_file_path": score_engine_file_path,
+            "score_input_tensor_names": ["input_tensor1", "input_tensor2"],
+            "score_input_binding_names": ["input1", "input2"],
+            "score_output_tensor_names": ["output_tensor"],
+            "score_output_binding_names": ["output1"],
+            "max_depth": 4.0,
+            "min_depth": 0.1,
+            "depth_qos": zed_qos,
+            "color_info_qos": zed_qos,
+        },
+    ]
+
     foundationpose_node = ComposableNode(
         name="foundationpose",
         package="isaac_ros_foundationpose",
         plugin="nvidia::isaac_ros::foundationpose::FoundationPoseNode",
-        parameters=[
-            object_config_path,
-            {
-                "debug": debug,
-                "mesh_file_path": mesh_file_path,
-                "refine_model_file_path": refine_model_file_path,
-                "refine_engine_file_path": refine_engine_file_path,
-                "refine_input_tensor_names": ["input_tensor1", "input_tensor2"],
-                "refine_input_binding_names": ["input1", "input2"],
-                "refine_output_tensor_names": ["output_tensor1", "output_tensor2"],
-                "refine_output_binding_names": ["output1", "output2"],
-                "score_model_file_path": score_model_file_path,
-                "score_engine_file_path": score_engine_file_path,
-                "score_input_tensor_names": ["input_tensor1", "input_tensor2"],
-                "score_input_binding_names": ["input1", "input2"],
-                "score_output_tensor_names": ["output_tensor"],
-                "score_output_binding_names": ["output1"],
-                "max_depth": 4.0,
-                "min_depth": 0.1,
-                "depth_qos": zed_qos,
-                "color_info_qos": zed_qos,
-            },
-        ],
+        parameters=foundationpose_parameters,
         remappings=[
             ("pose_estimation/output", "foundationpose/output"),
             # yolo_2d's mask goes straight to the estimator; the selector never sees it.
             ("pose_estimation/segmentation", "foundationpose/segmentation"),
         ],
+    )
+
+    # selector:=stock, wired as in NVIDIA's isaac_ros_foundationpose_tracking.launch.py
+    # (release-3.2). The mask goes through the stock Selector, which exact-syncs it
+    # with RGB, depth and camera_info and forwards it on pose_estimation/segmentation,
+    # the estimator's default topic.
+    stock_selector_node = ComposableNode(
+        name="selector",
+        package="isaac_ros_foundationpose",
+        plugin="nvidia::isaac_ros::foundationpose::Selector",
+        parameters=[{"reset_period": stock_reset_period_ms}],
+        remappings=[
+            ("depth_image", depth_topic),
+            ("image", "foundationpose/rgb8"),
+            ("camera_info", camera_info_topic),
+            ("segmentation", "foundationpose/segmentation"),
+        ],
+    )
+
+    stock_foundationpose_node = ComposableNode(
+        name="foundationpose",
+        package="isaac_ros_foundationpose",
+        plugin="nvidia::isaac_ros::foundationpose::FoundationPoseNode",
+        parameters=foundationpose_parameters,
+        remappings=[("pose_estimation/output", "foundationpose/output")],
     )
 
     tracking_node = ComposableNode(
@@ -295,10 +353,25 @@ def generate_launch_description():
         namespace="",
         package="rclcpp_components",
         executable="component_container_mt",
-        condition=isaac_enabled,
+        condition=isaac_custom,
         composable_node_descriptions=[
             selector_node,
             foundationpose_node,
+            tracking_node,
+            format_converter_node,
+        ],
+        output="screen",
+    )
+
+    stock_foundationpose_container = ComposableNodeContainer(
+        name="foundationpose_container",
+        namespace="",
+        package="rclcpp_components",
+        executable="component_container_mt",
+        condition=isaac_stock,
+        composable_node_descriptions=[
+            stock_selector_node,
+            stock_foundationpose_node,
             tracking_node,
             format_converter_node,
         ],
@@ -315,12 +388,30 @@ def generate_launch_description():
                 "target_class": target_class,
                 "model_path": yolo_model_path,
                 "input_type": input_type,
-                "gated": yolo_gated,
+                # The stock Selector needs a mask on every frame: never gated.
+                "gated": PythonExpression(
+                    ["'", yolo_gated, "'.lower() in ('true', '1') and not ", use_stock]
+                ),
             }
         ],
         remappings=[("image/compressed", image_topic), ("image", raw_image_topic)],
     )
 
+    stock_ungates_yolo = LogInfo(
+        msg="selector:=stock: yolo_2d runs ungated (yolo_gated:=true ignored)",
+        condition=IfCondition(
+            PythonExpression(
+                ["'", yolo_gated, "'.lower() in ('true', '1') and ", use_stock]
+            )
+        ),
+    )
+
     return launch.LaunchDescription(
-        launch_args + [yolo_2d_node, foundationpose_container]
+        launch_args
+        + [
+            stock_ungates_yolo,
+            yolo_2d_node,
+            foundationpose_container,
+            stock_foundationpose_container,
+        ]
     )
