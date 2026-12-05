@@ -3,11 +3,18 @@
 namespace riptide::foundationpose
 {
 SelectorCore::SelectorCore(
-  std::int64_t estimate_timeout_ms, std::int64_t tracking_timeout_ms, std::int64_t reset_period_ms)
+  std::int64_t estimate_timeout_ms, std::int64_t tracking_timeout_ms, std::int64_t reset_period_ms,
+  std::int64_t nudge_after_ms)
 : estimate_timeout_ns_(estimate_timeout_ms * 1'000'000),
   tracking_timeout_ns_(tracking_timeout_ms * 1'000'000),
-  reset_period_ns_(reset_period_ms * 1'000'000)
+  reset_period_ns_(reset_period_ms * 1'000'000),
+  nudge_after_ns_(nudge_after_ms * 1'000'000)
 {
+}
+
+std::int64_t SelectorCore::last_nudge_wait_ns() const
+{
+  return last_nudge_wait_ns_;
 }
 
 State SelectorCore::state() const
@@ -21,12 +28,19 @@ Action SelectorCore::ProcessFrame(std::int64_t stamp, std::int64_t now)
     case State::kEstimating:
       return Action::kSendToEstimator;
     case State::kTracking:
-      if (in_flight_) {
+      if (in_flight_.sent_at.size() == 0) {
+        in_flight_.stamp.push_back(stamp);
+        in_flight_.sent_at.push_back(now);
+        return Action::kSendToTracker;
+      } else if (
+        now - in_flight_.sent_at.front() >= nudge_after_ns_ && in_flight_.stamp.size() < 2) {
+        last_nudge_wait_ns_ = now - in_flight_.sent_at.front();
+        in_flight_.stamp.push_back(stamp);
+        in_flight_.sent_at.push_back(now);
+        return Action::kNudgeTracker;
+      } else {
         return Action::kDoNothing;
       }
-      in_flight_ = stamp;
-      in_flight_sent_at_ = now;
-      return Action::kSendToTracker;
   }
   return Action::kDoNothing;
 }
@@ -43,9 +57,16 @@ Action SelectorCore::ProcessEstimatorPose(std::int64_t now)
 
 Action SelectorCore::ProcessTrackerPose(std::int64_t stamp)
 {
-  if (in_flight_ == stamp) {
-    in_flight_.reset();
-    return Action::kStorePose;
+  if (in_flight_.stamp.size() != 0) {
+    if (in_flight_.stamp.front() == stamp) {
+      in_flight_.stamp.pop_front();
+      in_flight_.sent_at.pop_front();
+      return Action::kStorePose;
+    } else if (in_flight_.stamp.back() == stamp) {
+      in_flight_.stamp.clear();
+      in_flight_.sent_at.clear();
+      return Action::kStorePose;
+    }
   }
   return Action::kDoNothing;
 }
@@ -60,7 +81,8 @@ Action SelectorCore::ProcessTimer(std::int64_t now)
       }
       return Action::kDoNothing;
     case State::kTracking:
-      if (in_flight_ && now - in_flight_sent_at_ >= tracking_timeout_ns_) {
+      if (
+        in_flight_.stamp.size() != 0 && now - in_flight_.sent_at.front() >= tracking_timeout_ns_) {
         return EnterEstimating(now);
       }
       if (reset_period_ns_ > 0 && now - tracking_started_at_ >= reset_period_ns_) {
@@ -85,7 +107,8 @@ Action SelectorCore::ProcessReset(std::int64_t now)
 Action SelectorCore::EnterEstimating(std::int64_t now)
 {
   state_ = State::kEstimating;
-  in_flight_.reset();
+  in_flight_.stamp.clear();
+  in_flight_.sent_at.clear();
   trigger_sent_at_ = now;
   return Action::kTriggerEstimate;
 }

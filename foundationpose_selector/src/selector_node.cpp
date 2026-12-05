@@ -11,6 +11,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
+#include <string>
 
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -49,8 +51,18 @@ public:
     core_(
       declare_parameter<std::int64_t>("estimate_timeout_ms", 6000),
       declare_parameter<std::int64_t>("tracking_timeout_ms", 1000),
-      declare_parameter<std::int64_t>("reset_period_ms", 0))
+      declare_parameter<std::int64_t>("reset_period_ms", 0),
+      declare_parameter<std::int64_t>("nudge_after_ms", 500))
   {
+    const std::int64_t nudge_after_ms = get_parameter("nudge_after_ms").as_int();
+    const std::int64_t tracking_timeout_ms = get_parameter("tracking_timeout_ms").as_int();
+    if (nudge_after_ms <= 0 || nudge_after_ms >= tracking_timeout_ms) {
+      throw std::invalid_argument(
+        "nudge_after_ms (" + std::to_string(nudge_after_ms) +
+        ") must be > 0 and less than tracking_timeout_ms (" + std::to_string(tracking_timeout_ms) +
+        ")");
+    }
+
     using std::placeholders::_1;
     using std::placeholders::_2;
     using std::placeholders::_3;
@@ -114,6 +126,12 @@ private:
         break;
       case Action::kSendToTracker:
         SendToTracker(image, depth, info);
+        break;
+      case Action::kNudgeTracker:
+        SendToTracker(image, depth, info);
+        RCLCPP_WARN(
+          get_logger(), "nudge: tracker result overdue after %.0f ms, sent frame %d.%09u",
+          core_.last_nudge_wait_ns() / 1e6, info->header.stamp.sec, info->header.stamp.nanosec);
         break;
       default:
         break;
