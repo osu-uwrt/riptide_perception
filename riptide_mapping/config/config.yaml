@@ -189,10 +189,10 @@
           z: 0.5
           yaw: 0.5
         pose:
-          x: 19.641511
-          y: 0.02378
-          z: -1.0
-          yaw: 179.970655
+          x: 0.005078
+          y: 0.076518
+          z: -3.0
+          yaw: 0.0
       torpedo:
         parent: map
         covar:
@@ -201,10 +201,10 @@
           z: 0.5
           yaw: 0.5
         pose:
-          x: 20.294061
-          y: -6.367889
-          z: -0.75
-          yaw: 180.0
+          x: -1.0
+          y: 0.0
+          z: -3.0
+          yaw: 0.0
       fire_hole_large:
         parent: torpedo_frame
         covar:

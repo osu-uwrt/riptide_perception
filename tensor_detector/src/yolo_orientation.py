@@ -107,6 +107,13 @@ class YOLONode(Node):
         self._detector_lock = threading.Lock()
         self.camera_switch_in_progress = False
 
+        # The switch service and the model (re)load run in their own groups, NOT the node's
+        # default group. The default group also serves the parameter services, and a model
+        # load (TensorRT export on first use) can take minutes. In the default group it
+        # would block every service call until it finished.
+        self.switch_cb_group = MutuallyExclusiveCallbackGroup()
+        self.setup_cb_group = MutuallyExclusiveCallbackGroup()
+
         # tf
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -157,7 +164,8 @@ class YOLONode(Node):
 
     ### Services
     def create_switch_service(self):
-        self.srv = self.create_service(SetBool, 'set_camera_is_dfc', self.switch_camera_callback)
+        self.srv = self.create_service(SetBool, 'set_camera_is_dfc', self.switch_camera_callback,
+                                       callback_group=self.switch_cb_group)
         self.get_logger().info("Camera switch service created. Call to toggle between ffc and dfc cameras")
 
     def create_slalom_switch_service(self):
@@ -190,7 +198,7 @@ class YOLONode(Node):
         self.active_camera = new_camera
 
         # Reconfigure after a short delay.
-        self.delayed_timer = self.create_timer(0.1, self.delayed_setup)
+        self.delayed_timer = self.create_timer(0.1, self.delayed_setup, callback_group=self.setup_cb_group)
 
         response.success = True
         response.message = f"Successfully switched from {old_camera} to {new_camera}"

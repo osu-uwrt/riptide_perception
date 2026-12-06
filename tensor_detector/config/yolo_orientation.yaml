@@ -1,7 +1,7 @@
 /**/yolo_orientation:
   ros__parameters:
     active_camera: "ffc"  # Change to "dfc" or "ffc" to switch cameras
-    export: true
+    export: false
 
     # ---------- FFC configuration ----------
     ffc_model: "rs26_ffc_finals.pt"
@@ -50,7 +50,7 @@
       7: 'warning'
     }"
 
-    dfc_threshold: 0.8
+    dfc_threshold: 0.6
     dfc_iou: 0.9
 
 # Full map from CVAT for reference
