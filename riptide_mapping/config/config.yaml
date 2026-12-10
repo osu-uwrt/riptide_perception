@@ -89,10 +89,10 @@
           z: 1.0
           yaw: 50.0
         pose:
-          x: 14.831344
-          y: 2.241669
+          x: 10.958438
+          y: -14.097933
           z: -0.75
-          yaw: -9.354931
+          yaw: -98.746437
       gate_rescue:
         parent: gate_frame
         covar:
@@ -125,10 +125,10 @@
           z: 0.5
           yaw: 0.5
         pose:
-          x: 7.097789
-          y: 4.08205
+          x: 12.716585
+          y: -6.345269
           z: -1.372
-          yaw: -89.773737
+          yaw: -179.165243
       slalom_parent:
         parent: map
         lock_orientation_to_config: true
@@ -138,10 +138,10 @@
           z: 1.0
           yaw: 0.001
         pose:
-          x: 16.036578
-          y: -7.990565
+          x: 0.739581
+          y: -15.411765
           z: -1.0
-          yaw: 0.0
+          yaw: -89.391506
       slalom_front:
         parent: slalom_parent_frame
         lock_orientation_to_config: true
@@ -189,10 +189,10 @@
           z: 0.5
           yaw: 0.5
         pose:
-          x: 0.005078
-          y: 0.076518
+          x: 1.752307
+          y: -1.495244
           z: -3.0
-          yaw: 0.0
+          yaw: -89.391506
       torpedo:
         parent: map
         covar:
@@ -201,10 +201,10 @@
           z: 0.5
           yaw: 0.5
         pose:
-          x: -1.0
-          y: 0.0
-          z: -3.0
-          yaw: 0.0
+          x: 2.854885
+          y: -0.805679
+          z: -1.5
+          yaw: 0.608494
       fire_hole_large:
         parent: torpedo_frame
         covar:
@@ -261,10 +261,10 @@
           z: 0.001
           yaw: 0.001
         pose:
-          x: 19.608164
-          y: 0.016769
+          x: 8.784394
+          y: -18.898112
           z: -1.3
-          yaw: 169.665933
+          yaw: 80.274427
       post_bin_pose:
         parent: pre_bin_pose_frame
         covar:
@@ -286,10 +286,10 @@
           z: 0.001
           yaw: 0.001
         pose:
-          x: 18.069327
-          y: -6.068331
+          x: 2.683294
+          y: -17.423985
           z: -2.13
-          yaw: 34.929159
+          yaw: -54.462347
       bin_target1:
         parent: bin_frame
         lock_orientation_to_config: true
@@ -452,10 +452,10 @@
           z: 0.001
           yaw: 0.001
         pose:
-          x: 2.0
-          y: -0.022041
+          x: -2.807827
+          y: 0.018709
           z: -4.467047
-          yaw: -90.960196
+          yaw: 89.792309
       pill:
         parent: table_frame
         point_yaw_at_parent: true
@@ -602,10 +602,10 @@
           z: 1.0
           yaw: 1.0
         pose:
-          x: 2.0
-          y: -0.009606
+          x: 0.01873
+          y: -0.018409
           z: -1.3
-          yaw: 179.390583
+          yaw: 89.999077
       post_table_pose:
         parent: pre_table_pose_frame
         covar:
@@ -627,10 +627,10 @@
           z: 0.001
           yaw: 0.001
         pose:
-          x: 12.763168
-          y: 2.883658
+          x: 11.578427
+          y: -12.023055
           z: -1.5
-          yaw: 0.0
+          yaw: -89.391506
       prequal_pole:
         parent: map
         covar:
@@ -639,7 +639,7 @@
           z: 0.001
           yaw: 0.001
         pose:
-          x: 9.508435
-          y: 0.02378
+          x: 8.684145
+          y: -8.798878
           z: -1.5
-          yaw: 0.0
+          yaw: -89.391506
